@@ -1,5 +1,5 @@
 /* ===== ŽDRIJEB S VIDEOM (8 igrača) - drawshow.js =====
- * Ista emisija kao aplikacija "Ždrijeb igrača": uvod iz Kaposvára (10 s), video s 8 izvlačenja, odjavna špica s logom,
+ * Ista emisija kao aplikacija "Ždrijeb igrača": uvod iz Kaposvára (10 s, uz pjesmu), video s 8 izvlačenja, odjavna špica s logom,
  * ime na papiriću, glas, skupine Pacman i Brixton. Pacman = Stol 1, Brixton = Stol 2.
  * DrawShow.open({ names: [8 imena redom kako se izvlače], title }) */
 const DrawShow = (() => {
@@ -9,7 +9,7 @@ const DrawShow = (() => {
   const GROUPS = ['PACMAN', 'BRIXTON'];
   const VOICE = ['Tuta','Enzo','WimpLo','Doktor Juragan','Doktor Eougen','Cvelly','Kit','Black Bird'];
   const BASE = 'zdrijeb/';
-  let skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
+  let song = null, skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
   const clips = {};
   VOICE.forEach((n, i) => { clips[n.toLowerCase()] = { url: BASE + 'n' + i + '.mp3?v=2', raw: null, buf: null }; });
 
@@ -139,6 +139,9 @@ const DrawShow = (() => {
     $('.ds-start').style.display = 'none'; $('#dsPause').disabled = true; $('#dsPause').textContent = 'Pauza';
     v.muted = !$('#dsSnd').checked; v.currentTime = 0;
     const p = v.play(); if (p) p.then(() => { if (!running && root && $('.ds-intro').classList.contains('on')) { v.pause(); v.currentTime = 0; } }).catch(() => {});
+    // pjesma: tiho krene, pojača se kroz uvod, a kad se javi dvorana utiša se ispod tona i ugasi (sve je u uvod.mp3)
+    stopSong();
+    try { song.currentTime = 0; song.muted = !$('#dsSnd').checked; song.volume = 1; song.play().catch(() => {}); } catch (e) {}
     const intro = $('.ds-intro');
     [intro.querySelector('img'), intro.querySelector('.cap')].forEach(e => { e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; });
     intro.classList.add('on'); $('.ds-live').classList.add('on');
@@ -147,20 +150,23 @@ const DrawShow = (() => {
       v.currentTime = 0; v.play().catch(() => { v.muted = true; v.play(); });
     }, 10000);
   }
+  function stopSong() { try { if (song) { song.pause(); song.currentTime = 0; } } catch (e) {} }
   function togglePause() {
     if (!running) return;
-    if (v.paused) { v.play(); $('#dsPause').textContent = 'Pauza'; } else { v.pause(); $('#dsPause').textContent = 'Nastavi'; }
+    const songOn = song && song.currentTime > 0 && !song.ended;
+    if (v.paused) { v.play(); if (songOn) song.play().catch(() => {}); $('#dsPause').textContent = 'Pauza'; }
+    else { v.pause(); if (songOn) song.pause(); $('#dsPause').textContent = 'Nastavi'; }
   }
   function skip() {
     clearTimeout(introT); $('.ds-intro').classList.remove('on'); $('.ds-start').style.display = 'none';
-    skipped = true; $('.ds-outro').classList.remove('on');
+    skipped = true; $('.ds-outro').classList.remove('on'); stopSong();
     running = false; v.pause();
     const end = () => { v.currentTime = Math.max(0, M.draws[7].t1 + 0.1); };
     if (v.readyState >= 1) end(); else v.addEventListener('loadedmetadata', end, { once: true });
     $('#dsPause').disabled = true;
   }
   function close() {
-    clearTimeout(introT); cancelAnimationFrame(raf);
+    clearTimeout(introT); cancelAnimationFrame(raf); stopSong();
     if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
     if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
     if (root) root.remove(); root = null; running = false;
@@ -234,6 +240,7 @@ const DrawShow = (() => {
     document.body.appendChild(root);
     $('.ds-top b').textContent = opts.title || 'Ždrijeb';
     v = $('video'); slip = $('.ds-slip');
+    if (!song) { song = new Audio(BASE + 'uvod.mp3?v=2'); song.preload = 'auto'; }
     v.addEventListener('ended', () => { running = false; $('.ds-live').classList.remove('on'); if (!skipped) $('.ds-outro').classList.add('on'); $('#dsPause').disabled = true; $('#dsGo').textContent = 'Pogledaj ponovno'; });
     $('#dsGo').addEventListener('click', () => { start(); $('#dsGo').textContent = 'Ispočetka'; });
     $('#dsPause').addEventListener('click', togglePause);
@@ -243,7 +250,7 @@ const DrawShow = (() => {
     document.addEventListener('fullscreenchange', fsChanged);
     document.addEventListener('webkitfullscreenchange', fsChanged);
     $('#dsClose').addEventListener('click', close);
-    $('#dsSnd').addEventListener('change', () => { v.muted = !$('#dsSnd').checked; });
+    $('#dsSnd').addEventListener('change', () => { v.muted = !$('#dsSnd').checked; if (song) song.muted = v.muted; });
     $('.ds-tv').addEventListener('click', () => { if ($('.ds-intro').classList.contains('on') || $('.ds-outro').classList.contains('on')) return; running ? togglePause() : start(); });
     document.addEventListener('keydown', onKey);
     new ResizeObserver(() => { lastSlip = -1; }).observe($('.ds-tv'));
