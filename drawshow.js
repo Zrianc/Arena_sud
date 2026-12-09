@@ -51,7 +51,14 @@ const DrawShow = (() => {
   const BASE = 'zdrijeb/';
   let skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
   const clips = {};
-  VOICE.forEach((n, i) => { clips[n.toLowerCase()] = { url: BASE + 'n' + i + '.mp3?v=2', raw: null, buf: null }; });
+  [...VOICE, 'Night Rider Kit', 'Machine Gun Cvelly'].forEach((n, i) => { clips[n.toLowerCase()] = { url: BASE + 'n' + i + '.mp3?v=2', raw: null, buf: null }; });
+  // točno ime, a ako ga nema, najduže poznato ime unutar njega (npr. "Machine Gun Cvelly" -> Cvelly)
+  function clipFor(name) {
+    const n = String(name).trim().toLowerCase().replace(/\s+/g, ' ');
+    if (clips[n]) return clips[n];
+    const k = Object.keys(clips).filter(x => (' ' + n + ' ').includes(' ' + x + ' ')).sort((p, q) => q.length - p.length)[0];
+    return k ? clips[k] : null;
+  }
 
   const css = `
   .ds-back{position:fixed;inset:0;z-index:1000;background:rgba(2,4,14,.94);display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto}
@@ -133,7 +140,7 @@ const DrawShow = (() => {
   }
   function say(name) {
     if (!$('#dsVoice').checked) return;
-    const c = clips[String(name).trim().toLowerCase()]; if (!c) return;
+    const c = clipFor(name); if (!c) return;
     if (AC && c.buf) { try { if (AC.state !== 'running') AC.resume(); const s = AC.createBufferSource(), g = AC.createGain(); g.gain.value = 1.5; s.buffer = c.buf; s.connect(g); g.connect(AC.destination); s.start(0); return; } catch (e) {} }
     try { new Audio(c.url).play().catch(() => {}); } catch (e) {}
   }
