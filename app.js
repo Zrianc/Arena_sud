@@ -220,7 +220,7 @@ function sortedPlayers() {
 // =====================
 // ADMIN AUTH
 // =====================
-const ADMIN_PIN = 'CKRS2026';
+const ADMIN_PIN = 'SUD2026';
 let isAdmin = false;
 
 function setAdminMode(active) {
