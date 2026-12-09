@@ -324,6 +324,7 @@ function tDetailHtml(t) {
         const title = `${icon} ${g.label} <small>(${g.from}.–${g.to}. mjesto)</small>`;
         return tTableCardHtml(t, 'f', gi, g.players, g.result, title, name);
       }).join('')}</div>
+      ${tHasForm('f', t.finals.map(g => [g.players, g.result])) ? tSaveAllBtn(t, 'f') : ''}
       ${isAdmin && !t.finals.some(g => g.result) ? `<div class="form-actions"><button class="btn btn-ghost btn-sm" onclick="tCancelFinals('${t.id}')">↩️ Poništi završnicu</button></div>` : ''}
     </div>`;
   }
@@ -363,7 +364,8 @@ function tDetailHtml(t) {
         ${tGameComplete(g) ? '<span class="kolo-date"> · ✅ odigrana</span>' : ''}
         ${g.show ? `<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="tShowDraw('${t.id}', ${gi})">▶ Pogledaj ždrijeb</button>` : ''}
         ${isAdmin && noResults && !t.finals ? `<button class="btn btn-ghost btn-sm" style="${g.show ? '' : 'margin-left:auto'}" onclick="tDraw('${t.id}', ${gi})">🎲 Ponovi ždrijeb</button>` : ''}</div>
-      <div class="t-tables">${g.tables.map((tb, ti) => tTableCardHtml(t, 'q' + gi, ti, tb, g.results && g.results[ti], g.show ? ['Stol 1 · Pacman', 'Stol 2 · Brixton'][ti] : `Stol ${ti + 1}`, name)).join('')}</div></div>`;
+      <div class="t-tables">${g.tables.map((tb, ti) => tTableCardHtml(t, 'q' + gi, ti, tb, g.results && g.results[ti], g.show ? ['Stol 1 · Pacman', 'Stol 2 · Brixton'][ti] : `Stol ${ti + 1}`, name)).join('')}</div>
+      ${!t.finals && tHasForm('q' + gi, g.tables.map((tb, ti) => [tb, g.results && g.results[ti]])) ? tSaveAllBtn(t, 'q' + gi) : ''}</div>`;
     if (tGameComplete(g)) gamesHtml += html; else activeHtml += html;
   }
 
@@ -418,8 +420,19 @@ function tTableCardHtml(t, phase, ti, players, result, title, name) {
   return `<div class="partija-card t-table t-editing"><div class="partija-header"><span class="partija-num">${title}</span></div>
     ${players.length ? `<div class="t-who">${players.map(name).join(' · ')}</div>` : ''}
     ${rows}
-    <div class="form-actions"><button class="btn btn-primary btn-sm" onclick="tSaveTable('${t.id}', '${key}')">💾 Spremi</button>
-      ${done ? `<button class="btn btn-ghost btn-sm" onclick="tEdit(null)">Odustani</button>` : ''}</div></div>`;
+    ${done ? `<div class="form-actions"><button class="btn btn-ghost btn-sm" onclick="tEdit(null)">Odustani</button></div>` : ''}</div>`;
+}
+
+// Ima li u ovoj fazi barem jedan stol s formom za unos (admin)
+function tHasForm(phase, list) {
+  if (!isAdmin) return false;
+  return list.some(([players, result], ti) => {
+    const done = result && players.every(pid => result.places[pid]);
+    return !done || tView.edit === `${phase}-${ti}`;
+  });
+}
+function tSaveAllBtn(t, phase) {
+  return `<div class="form-actions t-saveall"><button class="btn btn-primary" onclick="tSaveAll('${t.id}', '${phase}')">💾 Spremi sve stolove</button></div>`;
 }
 
 // ---------- akcije ----------
@@ -498,6 +511,35 @@ function tReadTable(key, players) {
   }
   const m = document.querySelector(`select[data-tkey="${key}"][data-muhe]`);
   return { places, muhe: parseInt(m ? m.value : 0) || 0 };
+}
+
+// Jedan gumb: spremi sve stolove te faze koji imaju upisan rezultat
+async function tSaveAll(id, phase) {
+  const t = tGet(id); if (!t || !isAdmin) return;
+  let list;
+  if (phase === 'f') list = (t.finals || []).map(g => ({ players: g.players, set: r => { g.result = r; } }));
+  else {
+    const g = t.games[parseInt(phase.slice(1))]; if (!g) return;
+    if (!g.results) g.results = [];
+    list = g.tables.map((tb, ti) => ({ players: tb, set: r => { g.results[ti] = r; } }));
+  }
+  const todo = [];
+  for (let ti = 0; ti < list.length; ti++) {
+    const key = `${phase}-${ti}`;
+    const sels = [...document.querySelectorAll(`select[data-tkey="${key}"][data-place]`)];
+    if (!sels.length) continue;                       // stol je već spremljen i nije u uređivanju
+    if (sels.every(x => !x.value)) continue;          // stol još nije upisan, preskoči
+    const r = tReadTable(key, list[ti].players);
+    if (r.error) { showToast(`Stol ${ti + 1}: ${r.error.toLowerCase()}`, true); return; }
+    todo.push([list[ti], r]);
+  }
+  if (!todo.length) { showToast('Upiši rezultat barem jednog stola', true); return; }
+  todo.forEach(([item, r]) => item.set(r));
+  tView.edit = null;
+  renderTurniri();
+  let msg = todo.length === 1 ? 'Rezultat spremljen ✅' : `Spremljeno ${todo.length} stola ✅`;
+  if (phase === 'f' && tFinalsDone(t)) msg = `🏆 Pobjednik turnira: ${tFinalRanking(t)[0].name}!`;
+  await tSave(msg);
 }
 
 async function tSaveTable(id, key) {
