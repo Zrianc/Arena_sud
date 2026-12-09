@@ -47,11 +47,20 @@ const DrawShow = (() => {
 ;
   const SPK = [[0,17.9],[1,31.9],[2,52.0],[3,67.2],[4,87.2],[5,104.8],[6,116.6],[7,130.1]];
   const GROUPS = ['PACMAN', 'BRIXTON'];
-  const VOICE = ['Tuta','Enzo','WimpLo','Doktor Juragan','Doktor Eougen','Cvelly','Kit','Black Bird'];
   const BASE = 'zdrijeb/';
   let skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
   const clips = {};
-  VOICE.forEach((n, i) => { clips[n.toLowerCase()] = { url: BASE + 'n' + i + '.mp3?v=2', raw: null, buf: null }; });
+  // glasovi: snimke iz tvog glasa (g0-g7) + računalni glas za Doktor Eougen (n4); više zapisa istog imena
+  const VOX=[['g0',['wimp lo','wimplo']],['g1',['tut ankh amon','tutankamon','tutankhamon','tuta','tut']],['g2',['machine gun cvelly','cvelly']],['g3',['n-ergy','nergy','energy']],['g4',['doktor juragan','dr juragan','juragan']],['g5',['enzo']],['g6',['black bird','blackbird']],['g7',['night rider kitt','night rider kit','knight rider kitt','kitt','kit']],['n4',['doktor eougen','dr eougen','eougen']]];
+  const vkey=s=>String(s).toLowerCase().replace(/[^a-z0-9čćđšž]/g,'');
+  function voxFind(name){
+   const c=vkey(name);let hit=VOX.find(([,al])=>al.some(a=>vkey(a)===c));if(hit)return hit[0];
+   // ime sadrži poznato ime kao riječ (npr. "Big Tuta" -> Tuta); najduže ima prednost
+   const w=' '+String(name).toLowerCase().replace(/[^a-z0-9čćđšž]+/g,' ').trim()+' ';let best=null,bl=0;
+   VOX.forEach(([f,al])=>al.forEach(a=>{const x=' '+a.replace(/[^a-z0-9čćđšž]+/g,' ').trim()+' ';if(w.includes(x)&&x.length>bl){best=f;bl=x.length}}));
+   return best}
+  VOX.forEach(([f]) => { clips[f] = { url: BASE + f + '.mp3?v=3', raw: null, buf: null }; });
+  function clipFor(name) { const f = voxFind(name); return f ? clips[f] : null; }
 
   const css = `
   .ds-back{position:fixed;inset:0;z-index:1000;background:rgba(2,4,14,.94);display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto}
@@ -133,7 +142,7 @@ const DrawShow = (() => {
   }
   function say(name) {
     if (!$('#dsVoice').checked) return;
-    const c = clips[String(name).trim().toLowerCase()]; if (!c) return;
+    const c = clipFor(name); if (!c) return;
     if (AC && c.buf) { try { if (AC.state !== 'running') AC.resume(); const s = AC.createBufferSource(), g = AC.createGain(); g.gain.value = 1.5; s.buffer = c.buf; s.connect(g); g.connect(AC.destination); s.start(0); return; } catch (e) {} }
     try { new Audio(c.url).play().catch(() => {}); } catch (e) {}
   }
