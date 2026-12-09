@@ -271,7 +271,7 @@ function tNewFormHtml() {
       <div class="t-count" id="tCount">0 igrača</div>
     </div>
     ${chips ? `<div class="form-group"><label>Brzo dodaj igrače iz lige</label><div class="t-chips">${chips}</div></div>` : ''}
-    <p class="hint">Za stolom su 4 igrača. Ako broj igrača nije djeljiv s 4, neki stolovi imaju 3 igrača (tamo je zadnji drek i nosi 4 boda).</p>
+    <p class="hint">S točno 8 igrača stolovi se izvlače uz video ždrijeba (Pacman = Stol 1, Brixton = Stol 2). Za stolom su 4 igrača. Ako broj igrača nije djeljiv s 4, neki stolovi imaju 3 igrača (tamo je zadnji drek i nosi 4 boda).</p>
     <div class="form-actions">
       <button class="btn btn-primary" onclick="tCreate()">💾 Napravi turnir</button>
       <button class="btn btn-ghost" onclick="tBack()">Odustani</button>
@@ -361,8 +361,9 @@ function tDetailHtml(t) {
     const noResults = !g.results || g.results.every(r => !r);
     const html = `<div class="t-section"><div class="kolo-tablica-header"><span class="kolo-title">PARTIJA ${gi + 1}</span>
         ${tGameComplete(g) ? '<span class="kolo-date"> · ✅ odigrana</span>' : ''}
-        ${isAdmin && noResults && !t.finals ? `<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="tDraw('${t.id}', ${gi})">🎲 Ponovi ždrijeb</button>` : ''}</div>
-      <div class="t-tables">${g.tables.map((tb, ti) => tTableCardHtml(t, 'q' + gi, ti, tb, g.results && g.results[ti], `Stol ${ti + 1}`, name)).join('')}</div></div>`;
+        ${g.show ? `<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="tShowDraw('${t.id}', ${gi})">▶ Pogledaj ždrijeb</button>` : ''}
+        ${isAdmin && noResults && !t.finals ? `<button class="btn btn-ghost btn-sm" style="${g.show ? '' : 'margin-left:auto'}" onclick="tDraw('${t.id}', ${gi})">🎲 Ponovi ždrijeb</button>` : ''}</div>
+      <div class="t-tables">${g.tables.map((tb, ti) => tTableCardHtml(t, 'q' + gi, ti, tb, g.results && g.results[ti], g.show ? ['Stol 1 · Pacman', 'Stol 2 · Brixton'][ti] : `Stol ${ti + 1}`, name)).join('')}</div></div>`;
     if (tGameComplete(g)) gamesHtml += html; else activeHtml += html;
   }
 
@@ -464,9 +465,26 @@ async function tCreate() {
 async function tDraw(id, gi) {
   const t = tGet(id); if (!t || !isAdmin) return;
   if (t.games[gi] && t.games[gi].results && t.games[gi].results.some(r => r) ) { showToast('Partija već ima rezultate', true); return; }
+  if (t.players.length === 8 && typeof DrawShow !== 'undefined') {
+    // 8 igrača: ždrijeb s videom. Redom izvučeni idu naizmjence u Pacman (Stol 1) i Brixton (Stol 2).
+    const order = tShuffle(t.players.map(p => p.id));
+    t.games[gi] = { tables: [order.filter((_, i) => i % 2 === 0), order.filter((_, i) => i % 2 === 1)], results: [], show: { order } };
+    tShowDraw(t, gi, true);   // pokreni odmah, unutar klika (zbog zvuka)
+    renderTurniri();
+    await tSave(`Stolovi za partiju ${gi + 1} izvučeni 🎲`);
+    return;
+  }
   t.games[gi] = { tables: tDrawTables(t.players.map(p => p.id)), results: [] };
   renderTurniri();
   await tSave(`Stolovi za partiju ${gi + 1} izvučeni 🎲`);
+}
+
+function tShowDraw(t, gi, autoplay) {
+  if (typeof t === 'string') t = tGet(t);
+  const g = t && t.games[gi];
+  if (!g || !g.show || typeof DrawShow === 'undefined') return;
+  const nm = id => (t.players.find(p => p.id === id) || {}).name || '?';
+  DrawShow.open({ names: g.show.order.map(nm), title: `${t.name} · Partija ${gi + 1}`, autoplay: !!autoplay });
 }
 
 function tReadTable(key, players) {
