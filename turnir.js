@@ -222,6 +222,7 @@ function renderTurniri() {
   if (!wrap) return;
   if (tView.mode === 'new' && isAdmin) wrap.innerHTML = tNewFormHtml();
   else if (tView.mode === 'detail' && tGet(tView.id)) wrap.innerHTML = tDetailHtml(tGet(tView.id));
+  else if (tView.mode === 'tv') { wrap.innerHTML = tTvHtml(tGet(tView.id)); return; }
   else { tView = { mode: 'list', id: null }; wrap.innerHTML = tListHtml(); }
 }
 
@@ -383,6 +384,7 @@ function tDetailHtml(t) {
       <div class="t-head-title"><span class="kolo-title">${escHtml(t.name)}</span>
         <span class="kolo-date">${t.date ? formatDate(t.date) + ' · ' : ''}${t.players.length} igrača</span></div>
       <span class="t-badge t-badge-${st.key}">${st.text}</span>
+      <a class="btn btn-sm btn-secondary" href="app.html?tv=${encodeURIComponent(t.id)}" target="_blank" rel="noopener" title="Tablica turnira preko cijelog ekrana, za TV ili projektor">📺 Prikaz tablice</a>
       ${isAdmin ? `<button class="btn btn-sm btn-danger" onclick="tDelete('${t.id}')" title="Obriši turnir">🗑️</button>` : ''}
     </div>
     ${finalHtml}${finalsTablesHtml}${finalsBtn}${activeHtml}${qualiTable}${gamesHtml}`;
@@ -589,3 +591,94 @@ async function tDelete(id) {
   tBack();
   await tSave('Turnir obrisan');
 }
+
+// ---------- TV prikaz: aktualna tablica turnira u jednom prozoru (app.html?tv=ID) ----------
+
+function tTvHtml(t) {
+  if (!t) return `<div class="tv-wrap"><div class="tv-wait">${(state.tournaments || []).length ? 'Turnir nije pronađen.' : '⏳ Učitavanje turnira…'}</div></div>`;
+  const st = tStatus(t);
+  const name = id => escHtml((t.players.find(p => p.id === id) || {}).name || '?');
+  const n = t.players.length;
+  let table;
+  if (t.finals) {
+    const fr = tFinalRanking(t), done = tFinalsDone(t);
+    table = `<table class="tv-table"><thead><tr><th>#</th><th class="tv-n">Igrač</th><th>Završnica</th><th>Stol</th><th>Kval.</th></tr></thead><tbody>${fr.map((r, i) => {
+      const crown = done && i === 0 ? ' 🏆' : done && i === fr.length - 1 ? ' 💩' : '';
+      const fp = r.finalPlace ? tPlaceIcon(r.finalPlace, r.group.players.length) : '·';
+      return `<tr class="${r.finalPlace && r.pos <= 3 ? 'tv-top' + r.pos : ''}"><td class="tv-rank">${r.finalPlace ? r.pos : '·'}</td>
+        <td class="tv-n">${escHtml(r.name)}${crown}</td><td>${fp}</td><td class="tv-grp">${escHtml(r.group.label)}</td><td>${r.bodovi}</td></tr>`;
+    }).join('')}</tbody></table>`;
+  } else {
+    const q = tQualiStandings(t);
+    table = `<table class="tv-table"><thead><tr><th>#</th><th class="tv-n">Igrač</th>${Array.from({ length: T_PARTIJE }, (_, i) => `<th>P${i + 1}</th>`).join('')}<th class="tv-b">Bod</th><th>💩</th><th>🪰</th></tr></thead><tbody>${q.map(r => `
+      <tr class="${r.partije && r.rank <= 3 ? 'tv-top' + r.rank : ''}"><td class="tv-rank">${r.partije ? r.rank : '·'}</td><td class="tv-n">${escHtml(r.name)}</td>
+      ${Array.from({ length: T_PARTIJE }, (_, i) => { const pl = r.plasmani[i]; return `<td>${!pl ? '<span class="tv-dim">–</span>' : pl.drek ? '💩' : pl.place}</td>`; }).join('')}
+      <td class="tv-b">${r.partije ? r.bodovi : '–'}</td><td>${r.drekovi}</td><td>${r.muhe}</td></tr>`).join('')}</tbody></table>`;
+  }
+  // stolovi koji se trenutno igraju
+  let side = '', sideTitle = '';
+  if (t.finals && !tFinalsDone(t)) {
+    sideTitle = '🏁 Završnica';
+    side = t.finals.map(g => tTvTable(`${g.label} (${g.from}.–${g.to}.)`, g.players, g.result, name)).join('');
+  } else if (!t.finals) {
+    const gi = t.games.findIndex(g => g && !tGameComplete(g));
+    const g = gi >= 0 ? t.games[gi] : null;
+    if (g) {
+      sideTitle = `🎲 Partija ${gi + 1}`;
+      side = g.tables.map((tb, ti) => tTvTable(g.show ? ['Stol 1 · Pacman', 'Stol 2 · Brixton'][ti] : `Stol ${ti + 1}`, tb, g.results && g.results[ti], name)).join('');
+    } else if (t.games.length < T_PARTIJE) {
+      sideTitle = `🎲 Partija ${t.games.length + 1}`;
+      side = `<div class="tv-wait-s">Stolovi još nisu izvučeni</div>`;
+    } else {
+      sideTitle = '🏁 Završnica';
+      side = `<div class="tv-wait-s">Sve partije odigrane, slijedi završnica</div>`;
+    }
+  } else {
+    const w = tFinalRanking(t)[0];
+    sideTitle = '🏆 Pobjednik';
+    side = `<div class="tv-winner">${escHtml(w.name)}</div>`;
+  }
+  return `<div class="tv-wrap" style="--rows:${n + 1}">
+    <div class="tv-head">
+      <img src="zdrijeb/odjava.jpg" alt="" class="tv-logo">
+      <div class="tv-title"><b>${escHtml(t.name)}</b><span>${t.date ? formatDate(t.date) + ' · ' : ''}${n} igrača</span></div>
+      <span class="tv-status tv-status-${st.key}">${st.text}</span>
+      <span class="tv-clock" id="tvClock"></span>
+      <button class="tv-fs" onclick="tTvFullscreen()" title="Cijeli ekran">⛶</button>
+    </div>
+    <div class="tv-body${side ? '' : ' tv-solo'}">
+      <div class="tv-main">${table}</div>
+      ${side ? `<div class="tv-side"><div class="tv-side-t">${sideTitle}</div>${side}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+function tTvTable(title, players, result, name) {
+  const done = result && players.every(pid => result.places[pid]);
+  const list = done ? [...players].sort((a, b) => result.places[a] - result.places[b]) : players;
+  return `<div class="tv-stol${done ? ' tv-stol-done' : ''}"><div class="tv-stol-t">${escHtml(title)}${done ? ' ✅' : ''}</div>
+    ${list.map(pid => `<div class="tv-stol-p"><span>${done ? tPlaceIcon(result.places[pid], players.length) : '·'}</span>${name(pid)}</div>`).join('')}</div>`;
+}
+
+function tTvFullscreen() {
+  const el = document.documentElement;
+  try { if (document.fullscreenElement) document.exitFullscreen(); else (el.requestFullscreen || el.webkitRequestFullscreen).call(el); } catch (e) {}
+}
+
+(function tTvInit() {
+  let id = null;
+  try { id = new URLSearchParams(location.search).get('tv'); } catch (e) {}
+  if (!id) return;
+  document.addEventListener('DOMContentLoaded', () => {
+    document.body.classList.add('tv-mode');
+    tView = { mode: 'tv', id };
+    currentView = 'turniri';
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-turniri'));
+    renderTurniri();
+    // češće osvježavanje (svakih 15 s) i sat
+    setInterval(() => { if (!isSaving) loadFromCloud(); }, 15000);
+    const clock = () => { const c = document.getElementById('tvClock'); if (c) { const d = new Date(); c.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; } };
+    clock(); setInterval(clock, 10000);
+    new MutationObserver(clock).observe(document.getElementById('turniriWrap'), { childList: true });
+  });
+})();
