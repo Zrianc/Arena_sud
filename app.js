@@ -26,6 +26,7 @@ async function loadFromCloud() {
     const data = await apiLoad();
     if (data.error) throw new Error(data.error);
     state = { ...state, ...data };
+    if (typeof tAfterCloudLoad === 'function') tAfterCloudLoad(data);
     renderCurrentView();
     showSyncStatus('✅ Sinkronizirano');
   } catch(e) { showSyncStatus('❌ Greška: ' + e.message, true); }
@@ -59,6 +60,7 @@ function renderCurrentView() {
   else if (currentView === 'povijest') renderPovijest();
   else if (currentView === 'igraci') renderPlayers();
   else if (currentView === 'postavke') renderPostavke();
+  else if (currentView === 'turniri' && !tDirty) renderTurniri();
 }
 
 // =====================
@@ -237,6 +239,11 @@ function setAdminMode(active) {
   if (!active && ['novo-kolo', 'igraci', 'postavke'].includes(currentView)) {
     showView('tablica');
   }
+  if (currentView === 'turniri' && typeof renderTurniri === 'function') {
+    if (!active && tView.mode === 'new') tView = { mode: 'list', id: null };
+    tDirty = false;
+    renderTurniri();
+  }
 }
 
 function openAdminModal() {
@@ -287,6 +294,7 @@ function showView(name) {
   if (name === 'povijest') renderPovijest();
   if (name === 'igraci') renderPlayers();
   if (name === 'postavke') renderPostavke();
+  if (name === 'turniri') renderTurniri();
 }
 
 // =====================
@@ -920,7 +928,8 @@ async function importData(file) {
 async function resetLeague() {
   const input = prompt('Upiši "RESET" za potvrdu:');
   if (input !== 'RESET') { showToast('Reset otkazan'); return; }
-  state = { leagueName: 'Čovječe Liga', players: [], rounds: [] };
+  // turniri su odvojeni od lige i ostaju sačuvani
+  state = { leagueName: 'Čovječe Liga', players: [], rounds: [], tournaments: state.tournaments || [] };
   await saveToCloud();
   showView('tablica');
   showToast('Liga resetirana');

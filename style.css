@@ -916,3 +916,39 @@ select.form-input {
   transition: opacity 0.2s;
 }
 .league-logo-small:hover { opacity: 1; }
+
+/* ===== POSEBNI TURNIRI ===== */
+.t-list-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.t-list { display: grid; gap: 10px; }
+.t-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; text-align: left; width: 100%; cursor: pointer; font: inherit; color: var(--text-primary); }
+.t-item:hover { border-color: var(--pac-yellow); }
+.t-item-name { font-family: var(--font-display); font-weight: 700; font-size: .9rem; color: var(--pac-yellow); }
+.t-item-meta { grid-column: 1; font-size: .78rem; color: var(--text-secondary); }
+.t-item .t-badge { grid-column: 2; grid-row: 1; }
+.t-item-win { grid-column: 2; grid-row: 2; font-size: .8rem; font-weight: 600; }
+.t-badge { font-family: var(--font-mono); font-size: .72rem; padding: 3px 8px; border-radius: 99px; border: 1px solid var(--border-bright); color: var(--neon-blue); white-space: nowrap; }
+.t-badge-finals { color: var(--pac-yellow); border-color: var(--pac-yellow-dim); }
+.t-badge-done { color: var(--color-green); border-color: var(--color-green); }
+.t-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.t-head-title { display: flex; flex-direction: column; margin-right: auto; }
+.t-section { margin-bottom: 22px; }
+.t-section .kolo-tablica-header { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.t-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.t-table { padding: 14px; }
+.t-table .partija-header { margin-bottom: 8px; }
+.t-table .partija-num small { color: var(--text-secondary); font-weight: 400; }
+.t-who { font-size: .75rem; color: var(--text-secondary); margin-bottom: 8px; }
+.t-pick { display: grid; grid-template-columns: 28px 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+.t-pick-muhe { grid-template-columns: 28px auto 80px; font-size: .75rem; color: var(--text-secondary); }
+.t-muhe { font-size: .75rem; color: var(--text-secondary); }
+.t-draw { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 22px; }
+.t-cta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; border-color: var(--pac-yellow-dim); }
+.t-warn { margin-bottom: 14px; font-size: .8rem; color: var(--ghost-orange); border-color: var(--ghost-orange); }
+.t-new { display: flex; flex-direction: column; gap: 12px; }
+.t-names { font-family: var(--font-body); resize: vertical; min-height: 160px; }
+.t-count { font-size: .75rem; color: var(--neon-blue); margin-top: 4px; font-family: var(--font-mono); }
+.t-count-bad { color: var(--ghost-red); }
+.t-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.t-chip { font: inherit; font-size: .78rem; padding: 6px 10px; min-height: 34px; border-radius: 99px; border: 1px solid var(--border-bright); background: transparent; color: var(--text-primary); cursor: pointer; }
+.t-chip:hover { border-color: var(--pac-yellow); color: var(--pac-yellow); }
+@media (max-width: 480px) { .t-item { grid-template-columns: 1fr; } .t-item .t-badge, .t-item-win { grid-column: 1; grid-row: auto; justify-self: start; } }
