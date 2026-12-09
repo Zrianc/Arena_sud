@@ -1,5 +1,5 @@
 /* ===== ŽDRIJEB S VIDEOM (8 igrača) - drawshow.js =====
- * Ista emisija kao aplikacija "Ždrijeb igrača": uvod iz Kaposvára (10 s), video s 8 izvlačenja,
+ * Ista emisija kao aplikacija "Ždrijeb igrača": uvod iz Kaposvára (10 s), video s 8 izvlačenja, odjavna špica s logom,
  * ime na papiriću, glas, skupine Pacman i Brixton. Pacman = Stol 1, Brixton = Stol 2.
  * DrawShow.open({ names: [8 imena redom kako se izvlače], title }) */
 const DrawShow = (() => {
@@ -9,7 +9,7 @@ const DrawShow = (() => {
   const GROUPS = ['PACMAN', 'BRIXTON'];
   const VOICE = ['Tuta','Enzo','WimpLo','Doktor Juragan','Doktor Eougen','Cvelly','Kit','Black Bird'];
   const BASE = 'zdrijeb/';
-  let root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
+  let skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
   const clips = {};
   VOICE.forEach((n, i) => { clips[n.toLowerCase()] = { url: BASE + 'n' + i + '.mp3?v=2', raw: null, buf: null }; });
 
@@ -44,6 +44,12 @@ const DrawShow = (() => {
   .ds-live.on{display:flex}
   .ds-live::before{content:"";width:.5em;height:.5em;border-radius:50%;background:#fff;animation:dsbl 1.2s steps(2) infinite}
   @keyframes dsbl{50%{opacity:0}}
+  .ds-outro{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:radial-gradient(circle at 50% 50%,#0a1a5c 0%,#000 70%);visibility:hidden;opacity:0;transition:opacity 1.2s,visibility 0s 1.2s}
+  .ds-outro.on{visibility:visible;opacity:1;transition:opacity 1.2s}
+  .ds-outro img{height:86cqh;width:86cqh;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px #1f6bff55,0 0 60px #1f6bffaa}
+  .ds-outro.on img{animation:dsout 7s cubic-bezier(.2,.8,.2,1) both,dsglow 2.4s 2s ease-in-out infinite alternate}
+  @keyframes dsout{from{transform:scale(.55) rotate(-12deg);opacity:0;filter:brightness(2)}35%{opacity:1;filter:brightness(1.2)}to{transform:scale(1) rotate(0);filter:brightness(1)}}
+  @keyframes dsglow{to{box-shadow:0 0 0 2px #ffd70066,0 0 90px #ffd70066}}
   .ds-start{position:absolute;inset:0;display:grid;place-items:center;background:#0008;font:800 max(20px,6cqh) "Barlow Condensed",sans-serif;color:#1a1200}
   .ds-start span{background:#ffc83d;padding:.2em .9em;border-radius:99px}
   .ds-ctrl{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
@@ -122,7 +128,8 @@ const DrawShow = (() => {
 
   function start() {
     clearTimeout(introT);
-    spoken = new Set(); shown = -2; lastSlip = -1; running = false; unlockAudio();
+    spoken = new Set(); shown = -2; lastSlip = -1; running = false; skipped = false; unlockAudio();
+    $('.ds-outro').classList.remove('on');
     $('.ds-start').style.display = 'none'; $('#dsPause').disabled = true; $('#dsPause').textContent = 'Pauza';
     v.muted = !$('#dsSnd').checked; v.currentTime = 0;
     const p = v.play(); if (p) p.then(() => { if (!running && root && $('.ds-intro').classList.contains('on')) { v.pause(); v.currentTime = 0; } }).catch(() => {});
@@ -140,6 +147,7 @@ const DrawShow = (() => {
   }
   function skip() {
     clearTimeout(introT); $('.ds-intro').classList.remove('on'); $('.ds-start').style.display = 'none';
+    skipped = true; $('.ds-outro').classList.remove('on');
     running = false; v.pause();
     const end = () => { v.currentTime = Math.max(0, M.draws[7].t1 + 0.1); };
     if (v.readyState >= 1) end(); else v.addEventListener('loadedmetadata', end, { once: true });
@@ -168,6 +176,7 @@ const DrawShow = (() => {
         <div class="ds-gfx ds-ext"><div class="h"></div><div class="b"></div></div>
         <div class="ds-intro"><img src="${BASE}kaposvar.jpg" alt="Kaposvár, glavni trg"><div class="cap"><b>UŽIVO</b><span>Kaposvár</span><i>Ždrijeb skupina počinje</i></div></div>
         <div class="ds-live">UŽIVO</div>
+        <div class="ds-outro"><img src="${BASE}odjava.jpg" alt="ONK BAK · Pac-Man Arena Sud"></div>
         <div class="ds-start"><span>▶ Pokreni ždrijeb</span></div>
       </div>
       <div class="ds-ctrl">
@@ -184,13 +193,13 @@ const DrawShow = (() => {
     document.body.appendChild(root);
     $('.ds-top b').textContent = opts.title || 'Ždrijeb';
     v = $('video'); slip = $('.ds-slip');
-    v.addEventListener('ended', () => { running = false; $('.ds-live').classList.remove('on'); $('#dsPause').disabled = true; $('#dsGo').textContent = 'Pogledaj ponovno'; });
+    v.addEventListener('ended', () => { running = false; $('.ds-live').classList.remove('on'); if (!skipped) $('.ds-outro').classList.add('on'); $('#dsPause').disabled = true; $('#dsGo').textContent = 'Pogledaj ponovno'; });
     $('#dsGo').addEventListener('click', () => { start(); $('#dsGo').textContent = 'Ispočetka'; });
     $('#dsPause').addEventListener('click', togglePause);
     $('#dsSkip').addEventListener('click', skip);
     $('#dsClose').addEventListener('click', close);
     $('#dsSnd').addEventListener('change', () => { v.muted = !$('#dsSnd').checked; });
-    $('.ds-tv').addEventListener('click', () => { if ($('.ds-intro').classList.contains('on')) return; running ? togglePause() : start(); });
+    $('.ds-tv').addEventListener('click', () => { if ($('.ds-intro').classList.contains('on') || $('.ds-outro').classList.contains('on')) return; running ? togglePause() : start(); });
     document.addEventListener('keydown', onKey);
     new ResizeObserver(() => { lastSlip = -1; }).observe($('.ds-tv'));
     drawGfx(0);
