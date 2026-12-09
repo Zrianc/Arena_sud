@@ -103,6 +103,7 @@ const DrawShow = (() => {
   .ds-stage:fullscreen,.ds-stage:-webkit-full-screen{width:100vw;height:100vh;border-radius:0}
   .ds-stage.ds-pfs{position:fixed;inset:0;z-index:2000;width:100vw;height:100vh;height:100dvh;border-radius:0}
   .ds-stage:fullscreen .ds-tv,.ds-stage:-webkit-full-screen .ds-tv,.ds-stage.ds-pfs .ds-tv{width:min(100vw,calc(100vh * 1280 / 600));max-height:none;border-radius:0;box-shadow:none}
+  @media (orientation:landscape) and (max-height:520px){.ds-stage{position:fixed;inset:0;z-index:2000;width:100vw;height:100vh;height:100dvh;border-radius:0}.ds-stage .ds-tv{width:min(100vw,calc(100dvh * 1280 / 600));max-height:none;border-radius:0;box-shadow:none}.ds-fs{display:none}}
   .ds-fs{position:absolute;top:10px;right:10px;z-index:20;width:44px;height:44px;border:0;border-radius:10px;background:rgba(0,0,0,.45);color:#fff;font-size:22px;cursor:pointer;opacity:.75}
   .ds-fs:hover,.ds-fs:focus-visible{opacity:1;outline:2px solid #ffc83d}
   .ds-start{position:absolute;inset:0;display:grid;place-items:center;background:#0008;font:800 max(20px,6cqh) "Barlow Condensed",sans-serif;color:#1a1200}
