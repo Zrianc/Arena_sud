@@ -29,6 +29,7 @@
         <button class="nav-btn active" data-view="tablica">🏆 Tablica</button>
         <button class="nav-btn" data-view="kola">📊 Kola</button>
         <button class="nav-btn" data-view="povijest">📋 Povijest</button>
+        <button class="nav-btn" data-view="turniri">🏟️ Turniri</button>
         <button class="nav-btn admin-only" data-view="novo-kolo" style="display:none;">➕ Novo kolo</button>
         <button class="nav-btn admin-only" data-view="igraci" style="display:none;">👥 Igrači</button>
         <button class="nav-btn admin-only" data-view="postavke" style="display:none;">⚙️ Postavke</button>
@@ -149,6 +150,14 @@
       </div>
     </section>
 
+    <!-- POSEBNI TURNIRI -->
+    <section class="view" id="view-turniri">
+      <div class="view-header">
+        <h2><span class="ghost ghost-red">👻</span> Posebni Turniri <span class="ghost ghost-blue">👻</span></h2>
+      </div>
+      <div id="turniriWrap"></div>
+    </section>
+
     <!-- IGRAČI -->
     <section class="view" id="view-igraci">
       <div class="view-header">
@@ -225,6 +234,7 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="app.js?v=18"></script>
+  <script src="app.js?v=19"></script>
+  <script src="turnir.js?v=1"></script>
 </body>
 </html>
