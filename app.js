@@ -103,8 +103,8 @@ function computeRoundRez(playerId, round) {
   return partije > 0 ? { rez: bodovi / partije, partije, muhe, played: true } : { played: false };
 }
 
-// Propušteno kolo = kao 4 dreka (4 partije × 4 boda)
-const KAZNA_PO_KOLU = 16;
+// Propušteno kolo = +1 bod kazne
+const KAZNA_PO_KOLU = 1;
 
 function getRoundRankings(round) {
   // Poredak u kolu po igraču: zbroj bodova iz partija tog kola + tie-breakeri
