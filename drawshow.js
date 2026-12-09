@@ -50,6 +50,12 @@ const DrawShow = (() => {
   .ds-outro.on img{animation:dsout 7s cubic-bezier(.2,.8,.2,1) both,dsglow 2.4s 2s ease-in-out infinite alternate}
   @keyframes dsout{from{transform:scale(.55) rotate(-12deg);opacity:0;filter:brightness(2)}35%{opacity:1;filter:brightness(1.2)}to{transform:scale(1) rotate(0);filter:brightness(1)}}
   @keyframes dsglow{to{box-shadow:0 0 0 2px #ffd70066,0 0 90px #ffd70066}}
+  .ds-stage{position:relative;width:100%;display:flex;align-items:center;justify-content:center;background:#000;border-radius:10px}
+  .ds-stage:fullscreen,.ds-stage:-webkit-full-screen{width:100vw;height:100vh;border-radius:0}
+  .ds-stage.ds-pfs{position:fixed;inset:0;z-index:2000;width:100vw;height:100vh;height:100dvh;border-radius:0}
+  .ds-stage:fullscreen .ds-tv,.ds-stage:-webkit-full-screen .ds-tv,.ds-stage.ds-pfs .ds-tv{width:min(100vw,calc(100vh * 1280 / 600));max-height:none;border-radius:0;box-shadow:none}
+  .ds-fs{position:absolute;top:10px;right:10px;z-index:20;width:44px;height:44px;border:0;border-radius:10px;background:rgba(0,0,0,.45);color:#fff;font-size:22px;cursor:pointer;opacity:.75}
+  .ds-fs:hover,.ds-fs:focus-visible{opacity:1;outline:2px solid #ffc83d}
   .ds-start{position:absolute;inset:0;display:grid;place-items:center;background:#0008;font:800 max(20px,6cqh) "Barlow Condensed",sans-serif;color:#1a1200}
   .ds-start span{background:#ffc83d;padding:.2em .9em;border-radius:99px}
   .ds-ctrl{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
@@ -156,10 +162,43 @@ const DrawShow = (() => {
   function close() {
     clearTimeout(introT); cancelAnimationFrame(raf);
     if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+    if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
     if (root) root.remove(); root = null; running = false;
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('fullscreenchange', fsChanged);
+    document.removeEventListener('webkitfullscreenchange', fsChanged);
   }
-  function onKey(e) { if (e.key === 'Escape') close(); }
+  function onKey(e) {
+    if (e.key === 'f' || e.key === 'F') { toggleFs(); return; }
+    if (e.key === 'Escape') { if (isFs()) { exitFs(); return; } close(); }
+  }
+  // ---- cijeli ekran: pravi fullscreen gdje ga preglednik podržava, inače preko cijelog prozora (npr. iPhone) ----
+  function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+  function isFs() { return !!fsEl() || (root && $('.ds-stage').classList.contains('ds-pfs')); }
+  function exitFs() {
+    if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
+    if (root) $('.ds-stage').classList.remove('ds-pfs');
+    fsChanged();
+  }
+  function toggleFs() {
+    if (!root) return;
+    if (isFs()) { exitFs(); return; }
+    const st = $('.ds-stage');
+    const req = st.requestFullscreen || st.webkitRequestFullscreen;
+    if (req) {
+      try { const p = req.call(st); if (p && p.catch) p.catch(() => { st.classList.add('ds-pfs'); fsChanged(); }); }
+      catch (e) { st.classList.add('ds-pfs'); }
+    } else st.classList.add('ds-pfs');
+    fsChanged();
+  }
+  function fsChanged() {
+    if (!root) return;
+    const on = isFs();
+    $('#dsFs').textContent = on ? '✕' : '⛶';
+    $('#dsFs').title = on ? 'Izađi iz cijelog ekrana (Esc)' : 'Cijeli ekran (F)';
+    $('#dsFs2').textContent = on ? '✕ Izađi iz cijelog ekrana' : '⛶ Cijeli ekran';
+    lastSlip = -1;   // ponovno izračunaj veličinu imena na papiriću
+  }
 
   function open(opts) {
     if (root) close();
@@ -169,6 +208,7 @@ const DrawShow = (() => {
     root = document.createElement('div'); root.className = 'ds-back'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Ždrijeb');
     root.innerHTML = `<div class="ds-box">
       <div class="ds-top"><b></b><button class="ds-btn" id="dsClose" title="Zatvori (Esc)">✕ Zatvori</button></div>
+      <div class="ds-stage"><button class="ds-fs" id="dsFs" title="Cijeli ekran (F)" aria-label="Cijeli ekran">⛶</button>
       <div class="ds-tv">
         <video playsinline preload="auto" src="${BASE}zdrijeb.mp4"></video>
         <div class="ds-slip"></div>
@@ -178,11 +218,12 @@ const DrawShow = (() => {
         <div class="ds-live">UŽIVO</div>
         <div class="ds-outro"><img src="${BASE}odjava.jpg" alt="ONK BAK · Pac-Man Arena Sud"></div>
         <div class="ds-start"><span>▶ Pokreni ždrijeb</span></div>
-      </div>
+      </div></div>
       <div class="ds-ctrl">
         <button class="ds-btn pri" id="dsGo">Pokreni ždrijeb</button>
         <button class="ds-btn" id="dsPause" disabled>Pauza</button>
         <button class="ds-btn" id="dsSkip">Preskoči na rezultat ⏭</button>
+        <button class="ds-btn" id="dsFs2">⛶ Cijeli ekran</button>
         <label class="ds-snd"><input type="checkbox" id="dsSnd" checked> Zvuk</label>
         <label class="ds-snd"><input type="checkbox" id="dsVoice" checked> Glas</label>
       </div>
@@ -197,6 +238,10 @@ const DrawShow = (() => {
     $('#dsGo').addEventListener('click', () => { start(); $('#dsGo').textContent = 'Ispočetka'; });
     $('#dsPause').addEventListener('click', togglePause);
     $('#dsSkip').addEventListener('click', skip);
+    $('#dsFs').addEventListener('click', e => { e.stopPropagation(); toggleFs(); });
+    $('#dsFs2').addEventListener('click', () => toggleFs());
+    document.addEventListener('fullscreenchange', fsChanged);
+    document.addEventListener('webkitfullscreenchange', fsChanged);
     $('#dsClose').addEventListener('click', close);
     $('#dsSnd').addEventListener('change', () => { v.muted = !$('#dsSnd').checked; });
     $('.ds-tv').addEventListener('click', () => { if ($('.ds-intro').classList.contains('on') || $('.ds-outro').classList.contains('on')) return; running ? togglePause() : start(); });
