@@ -1,3 +1,43 @@
+// Pjesma preko Web Audio (radi i tamo gdje preglednik blokira običan <audio>)
+function makeSong(url, getAC) {
+  const S = { raw: fetch(url).then(r => r.arrayBuffer()).catch(() => null), buf: null, src: null, gain: null, want: false, paused: false, startAt: 0, off: 0, muted: false, decoding: false, el: null };
+  function kick() {
+    const AC = getAC();
+    if (!S.want || S.src) return;
+    if (!AC) {   // nema Web Audio: običan audio kao rezerva
+      try { if (!S.el) S.el = new Audio(url); S.el.muted = S.muted; S.el.currentTime = (performance.now() - S.startAt) / 1000; S.el.play().catch(() => {}); S.src = 'el'; } catch (e) {}
+      return;
+    }
+    if (!S.buf) {
+      if (S.decoding) return;
+      S.decoding = true;
+      S.raw.then(r => r && AC.decodeAudioData(r.slice(0), d => { S.buf = d; S.decoding = false; kick(); }, () => { S.decoding = false; }));
+      return;
+    }
+    const off = (performance.now() - S.startAt) / 1000;
+    if (off >= S.buf.duration) { S.want = false; return; }
+    try {
+      if (AC.state !== 'running') AC.resume();
+      const s = AC.createBufferSource(), g = AC.createGain();
+      g.gain.value = S.muted ? 0 : 1; s.buffer = S.buf; s.connect(g); g.connect(AC.destination);
+      s.start(0, off); S.src = s; S.gain = g;
+      s.onended = () => { if (S.src === s) { S.src = null; S.want = false; } };
+    } catch (e) {}
+  }
+  function halt() {
+    if (S.src === 'el') { try { S.el.pause(); } catch (e) {} }
+    else if (S.src) { try { S.src.onended = null; S.src.stop(); } catch (e) {} }
+    S.src = null;
+  }
+  return {
+    start() { halt(); S.paused = false; S.want = true; S.startAt = performance.now(); kick(); },
+    stop() { S.want = false; S.paused = false; halt(); },
+    pause() { if (!S.want) return; S.off = (performance.now() - S.startAt) / 1000; S.want = false; S.paused = true; halt(); },
+    resume() { if (!S.paused) return; S.paused = false; S.want = true; S.startAt = performance.now() - S.off * 1000; kick(); },
+    mute(m) { S.muted = m; if (S.gain) S.gain.gain.value = m ? 0 : 1; if (S.el) S.el.muted = m; }
+  };
+}
+
 /* ===== ŽDRIJEB S VIDEOM (8 igrača) - drawshow.js =====
  * Ista emisija kao aplikacija "Ždrijeb igrača": uvod iz Kaposvára (10 s, uz pjesmu), video s 8 izvlačenja, odjavna špica s logom,
  * ime na papiriću, glas, skupine Pacman i Brixton. Pacman = Stol 1, Brixton = Stol 2.
@@ -9,7 +49,7 @@ const DrawShow = (() => {
   const GROUPS = ['PACMAN', 'BRIXTON'];
   const VOICE = ['Tuta','Enzo','WimpLo','Doktor Juragan','Doktor Eougen','Cvelly','Kit','Black Bird'];
   const BASE = 'zdrijeb/';
-  let song = null, skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
+  let skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
   const clips = {};
   VOICE.forEach((n, i) => { clips[n.toLowerCase()] = { url: BASE + 'n' + i + '.mp3?v=2', raw: null, buf: null }; });
 
@@ -140,8 +180,7 @@ const DrawShow = (() => {
     v.muted = !$('#dsSnd').checked; v.currentTime = 0;
     const p = v.play(); if (p) p.then(() => { if (!running && root && $('.ds-intro').classList.contains('on')) { v.pause(); v.currentTime = 0; } }).catch(() => {});
     // pjesma: tiho krene, pojača se kroz uvod, a kad se javi dvorana utiša se ispod tona i ugasi (sve je u uvod.mp3)
-    stopSong();
-    try { song.currentTime = 0; song.muted = !$('#dsSnd').checked; song.volume = 1; song.play().catch(() => {}); } catch (e) {}
+    song.mute(!$('#dsSnd').checked); song.start();
     const intro = $('.ds-intro');
     [intro.querySelector('img'), intro.querySelector('.cap')].forEach(e => { e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; });
     intro.classList.add('on'); $('.ds-live').classList.add('on');
@@ -150,12 +189,12 @@ const DrawShow = (() => {
       v.currentTime = 0; v.play().catch(() => { v.muted = true; v.play(); });
     }, 10000);
   }
-  function stopSong() { try { if (song) { song.pause(); song.currentTime = 0; } } catch (e) {} }
+  const song = makeSong(BASE + 'uvod.mp3?v=2', () => AC);
+  function stopSong() { song.stop(); }
   function togglePause() {
     if (!running) return;
-    const songOn = song && song.currentTime > 0 && !song.ended;
-    if (v.paused) { v.play(); if (songOn) song.play().catch(() => {}); $('#dsPause').textContent = 'Pauza'; }
-    else { v.pause(); if (songOn) song.pause(); $('#dsPause').textContent = 'Nastavi'; }
+    if (v.paused) { v.play(); song.resume(); $('#dsPause').textContent = 'Pauza'; }
+    else { v.pause(); song.pause(); $('#dsPause').textContent = 'Nastavi'; }
   }
   function skip() {
     clearTimeout(introT); $('.ds-intro').classList.remove('on'); $('.ds-start').style.display = 'none';
@@ -240,7 +279,6 @@ const DrawShow = (() => {
     document.body.appendChild(root);
     $('.ds-top b').textContent = opts.title || 'Ždrijeb';
     v = $('video'); slip = $('.ds-slip');
-    if (!song) { song = new Audio(BASE + 'uvod.mp3?v=2'); song.preload = 'auto'; }
     v.addEventListener('ended', () => { running = false; $('.ds-live').classList.remove('on'); if (!skipped) $('.ds-outro').classList.add('on'); $('#dsPause').disabled = true; $('#dsGo').textContent = 'Pogledaj ponovno'; });
     $('#dsGo').addEventListener('click', () => { start(); $('#dsGo').textContent = 'Ispočetka'; });
     $('#dsPause').addEventListener('click', togglePause);
@@ -250,7 +288,7 @@ const DrawShow = (() => {
     document.addEventListener('fullscreenchange', fsChanged);
     document.addEventListener('webkitfullscreenchange', fsChanged);
     $('#dsClose').addEventListener('click', close);
-    $('#dsSnd').addEventListener('change', () => { v.muted = !$('#dsSnd').checked; if (song) song.muted = v.muted; });
+    $('#dsSnd').addEventListener('change', () => { v.muted = !$('#dsSnd').checked; song.mute(v.muted); });
     $('.ds-tv').addEventListener('click', () => { if ($('.ds-intro').classList.contains('on') || $('.ds-outro').classList.contains('on')) return; running ? togglePause() : start(); });
     document.addEventListener('keydown', onKey);
     new ResizeObserver(() => { lastSlip = -1; }).observe($('.ds-tv'));
