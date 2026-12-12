@@ -1,43 +1,3 @@
-// Pjesma preko Web Audio (radi i tamo gdje preglednik blokira običan <audio>)
-function makeSong(url, getAC) {
-  const S = { raw: fetch(url).then(r => r.arrayBuffer()).catch(() => null), buf: null, src: null, gain: null, want: false, paused: false, startAt: 0, off: 0, muted: false, decoding: false, el: null };
-  function kick() {
-    const AC = getAC();
-    if (!S.want || S.src) return;
-    if (!AC) {   // nema Web Audio: običan audio kao rezerva
-      try { if (!S.el) S.el = new Audio(url); S.el.muted = S.muted; S.el.currentTime = (performance.now() - S.startAt) / 1000; S.el.play().catch(() => {}); S.src = 'el'; } catch (e) {}
-      return;
-    }
-    if (!S.buf) {
-      if (S.decoding) return;
-      S.decoding = true;
-      S.raw.then(r => r && AC.decodeAudioData(r.slice(0), d => { S.buf = d; S.decoding = false; kick(); }, () => { S.decoding = false; }));
-      return;
-    }
-    const off = (performance.now() - S.startAt) / 1000;
-    if (off >= S.buf.duration) { S.want = false; return; }
-    try {
-      if (AC.state !== 'running') AC.resume();
-      const s = AC.createBufferSource(), g = AC.createGain();
-      g.gain.value = S.muted ? 0 : 1; s.buffer = S.buf; s.connect(g); g.connect(AC.destination);
-      s.start(0, off); S.src = s; S.gain = g;
-      s.onended = () => { if (S.src === s) { S.src = null; S.want = false; } };
-    } catch (e) {}
-  }
-  function halt() {
-    if (S.src === 'el') { try { S.el.pause(); } catch (e) {} }
-    else if (S.src) { try { S.src.onended = null; S.src.stop(); } catch (e) {} }
-    S.src = null;
-  }
-  return {
-    start() { halt(); S.paused = false; S.want = true; S.startAt = performance.now(); kick(); },
-    stop() { S.want = false; S.paused = false; halt(); },
-    pause() { if (!S.want) return; S.off = (performance.now() - S.startAt) / 1000; S.want = false; S.paused = true; halt(); },
-    resume() { if (!S.paused) return; S.paused = false; S.want = true; S.startAt = performance.now() - S.off * 1000; kick(); },
-    mute(m) { S.muted = m; if (S.gain) S.gain.gain.value = m ? 0 : 1; if (S.el) S.el.muted = m; }
-  };
-}
-
 /* ===== ŽDRIJEB S VIDEOM (8 igrača) - drawshow.js =====
  * Ista emisija kao aplikacija "Ždrijeb igrača": uvod iz Kaposvára (10 s, uz pjesmu), video s 8 izvlačenja, odjavna špica s logom,
  * ime na papiriću, glas, skupine Pacman i Brixton. Pacman = Stol 1, Brixton = Stol 2.
@@ -48,7 +8,66 @@ const DrawShow = (() => {
   const SPK = [[0,17.9],[1,31.9],[2,52.0],[3,67.2],[4,87.2],[5,104.8],[6,116.6],[7,130.1]];
   const GROUPS = ['PACMAN', 'BRIXTON'];
   const BASE = 'zdrijeb/';
-  let skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, spoken = new Set(), introT = 0, AC = null, raf = 0;
+  let skipped = false, root = null, v, slip, names = [], running = false, shown = -2, lastSlip = -1, introT = 0, raf = 0;
+  // ---- JEDAN ZVUČNI ZAPIS: pjesma + ton iz dvorane + imena slože se u jedan zapis koji svira kroz običan
+  //      <audio>. Video je utišan i samo ga prati. Radi i pri zrcaljenju na TV i na iPhoneu u tihom načinu. ----
+  const INTRO = 10, SR = 32000;
+  const AUD_SONG = BASE + 'uvod.mp3?v=2', AUD_HALL = BASE + 'zvuk.mp3?v=1';
+  const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+  const rawCache = {}, decCache = {};
+  let decCtx = null, mixEl = null, mixUrl = null, mixState = 'none', mixGen = 0, pending = false, mixMode = false;
+  function getRaw(url) {
+    if (!rawCache[url]) rawCache[url] = fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .catch(e => { delete rawCache[url]; throw e; });
+    return rawCache[url];
+  }
+  function decode(url) {
+    if (!decCache[url]) {
+      const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!decCtx) decCtx = new OAC(1, SR, SR);
+      decCache[url] = getRaw(url).then(b => new Promise((res, rej) => decCtx.decodeAudioData(b.slice(0), res, rej)))
+        .catch(e => { delete decCache[url]; throw e; });
+    }
+    return decCache[url];
+  }
+  function render(oc) {
+    return new Promise((res, rej) => {
+      oc.oncomplete = e => res(e.renderedBuffer);
+      const p = oc.startRendering(); if (p && p.then) p.then(res, rej);
+    });
+  }
+  function wavUrl(buf) {
+    const d = buf.getChannelData(0), n = d.length, ab = new ArrayBuffer(44 + n * 2), dv = new DataView(ab);
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, SR, true); dv.setUint32(28, SR * 2, true);
+    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, d[i])); dv.setInt16(44 + i * 2, x < 0 ? x * 32768 : x * 32767, true); }
+    return URL.createObjectURL(new Blob([ab], { type: 'audio/wav' }));
+  }
+  async function buildMix(withVoice) {
+    const [song, hall] = await Promise.all([decode(AUD_SONG), decode(AUD_HALL)]);
+    const voices = withVoice ? await Promise.all(SPK.map(([k, at]) => {
+      const c = clipFor(names[k]); return c ? decode(c.url).then(b => [b, at]).catch(() => null) : null;
+    })) : [];
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const len = INTRO + hall.duration + 0.5, oc = new OAC(1, Math.ceil(len * SR), SR);
+    const put = (b, t, gain) => { const s = oc.createBufferSource(), g = oc.createGain(); s.buffer = b; g.gain.value = gain; s.connect(g); g.connect(oc.destination); s.start(t); };
+    put(song, 0, 1); put(hall, INTRO, 1);
+    voices.forEach(x => { if (x) put(x[0], INTRO + x[1], 1.5); });
+    return wavUrl(await render(oc));
+  }
+  function prepareMix() {
+    const gen = ++mixGen; mixState = 'loading';
+    const voice = !root || !$('#dsVoice') || $('#dsVoice').checked;
+    buildMix(voice).then(url => {
+      if (gen !== mixGen || !root) { URL.revokeObjectURL(url); return; }
+      if (mixUrl) URL.revokeObjectURL(mixUrl);
+      mixUrl = url; mixState = 'ready';
+      if (!pending) { mixEl.src = mixUrl; mixEl.load(); }
+      else beginMix();
+    }).catch(() => { if (gen === mixGen) { mixState = 'error'; if (pending) beginFallback(); } });
+  }
   const clips = {};
   // glasovi: snimke iz tvog glasa (g0-g7) + računalni glas za Doktor Eougen (n4); više zapisa istog imena
   const VOX=[['g0',['wimp lo','wimplo']],['g1',['tut ankh amon','tutankamon','tutankhamon','tuta','tut']],['g2',['machine gun cvelly','cvelly']],['g3',['n-ergy','nergy','energy']],['g4',['doktor juragan','dr juragan','juragan']],['g5',['enzo']],['g6',['black bird','blackbird']],['g7',['night rider kitt','night rider kit','knight rider kitt','kitt','kit']],['n4',['doktor eougen','dr eougen','eougen']]];
@@ -129,23 +148,7 @@ const DrawShow = (() => {
       ln.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600;700&display=swap';
       document.head.appendChild(ln);
     }
-    Object.values(clips).forEach(c => { if (!c.raw) c.raw = fetch(c.url).then(r => r.arrayBuffer()).catch(() => null); });
-  }
-
-  function unlockAudio() {
-    try {
-      if (navigator.audioSession) navigator.audioSession.type = 'playback';
-      if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
-      if (AC.state !== 'running') AC.resume();
-      const b = AC.createBuffer(1, 1, 22050), s = AC.createBufferSource(); s.buffer = b; s.connect(AC.destination); s.start(0);
-    } catch (e) {}
-    Object.values(clips).forEach(c => { if (!c.buf && AC && c.raw) c.raw.then(r => r && AC.decodeAudioData(r.slice(0), d => { c.buf = d; }, () => {})).catch(() => {}); });
-  }
-  function say(name) {
-    if (!$('#dsVoice').checked) return;
-    const c = clipFor(name); if (!c) return;
-    if (AC && c.buf) { try { if (AC.state !== 'running') AC.resume(); const s = AC.createBufferSource(), g = AC.createGain(); g.gain.value = 1.5; s.buffer = c.buf; s.connect(g); g.connect(AC.destination); s.start(0); return; } catch (e) {} }
-    try { new Audio(c.url).play().catch(() => {}); } catch (e) {}
+    [AUD_SONG, AUD_HALL].forEach(u => getRaw(u).catch(() => {}));
   }
 
   function doneAt(t) { let n = 0; M.draws.forEach(d => { if (t >= d.t1) n++; }); return n; }
@@ -168,8 +171,19 @@ const DrawShow = (() => {
   }
   function tick() {
     if (!root) return;
+    if (mixMode && mixEl && !mixEl.paused) {
+      // zapis je glavni sat: prvih 10 s uvod, zatim video prati zapis
+      const mt = mixEl.currentTime;
+      if (mt >= INTRO && !v.ended) {
+        if (!running) { $('.ds-intro').classList.remove('on'); running = true; $('#dsPause').disabled = false; }
+        const vt = mt - INTRO;
+        if (vt < v.duration - 0.05 || !v.duration) {
+          if (v.paused && !v.ended) v.play().catch(() => {});
+          if (Math.abs(v.currentTime - vt) > 0.35) v.currentTime = vt;
+        }
+      }
+    }
     const t = v.currentTime;
-    if (running && !v.paused) SPK.forEach(([k, at], i) => { if (!spoken.has(i) && t >= at && t < at + .8) { spoken.add(i); say(names[k]); } });
     const n = doneAt(t); if (n !== shown) { shown = n; drawGfx(n); }
     $('.ds-ext').style.display = M.ext.some(([a, b]) => t >= a && t < b) ? 'flex' : 'none';
     const k = M.draws.findIndex(d => t >= d.t0 - 0.02 && t <= d.t1 + 0.05);
@@ -182,40 +196,62 @@ const DrawShow = (() => {
     raf = requestAnimationFrame(tick);
   }
 
-  function start() {
-    clearTimeout(introT);
-    spoken = new Set(); shown = -2; lastSlip = -1; running = false; skipped = false; unlockAudio();
-    $('.ds-outro').classList.remove('on');
-    $('.ds-start').style.display = 'none'; $('#dsPause').disabled = true; $('#dsPause').textContent = 'Pauza';
-    v.muted = !$('#dsSnd').checked; v.currentTime = 0;
-    const p = v.play(); if (p) p.then(() => { if (!running && root && $('.ds-intro').classList.contains('on')) { v.pause(); v.currentTime = 0; } }).catch(() => {});
-    // pjesma: tiho krene, pojača se kroz uvod, a kad se javi dvorana utiša se ispod tona i ugasi (sve je u uvod.mp3)
-    song.mute(!$('#dsSnd').checked); song.start();
+  function showIntro() {
     const intro = $('.ds-intro');
     [intro.querySelector('img'), intro.querySelector('.cap')].forEach(e => { e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; });
     intro.classList.add('on'); $('.ds-live').classList.add('on');
-    introT = setTimeout(() => {
-      intro.classList.remove('on'); running = true; $('#dsPause').disabled = false;
-      v.currentTime = 0; v.play().catch(() => { v.muted = true; v.play(); });
-    }, 10000);
+    $('.ds-start').style.display = 'none';
   }
-  const song = makeSong(BASE + 'uvod.mp3?v=2', () => AC);
-  function stopSong() { song.stop(); }
+  function beginMix() {
+    pending = false; mixMode = true;
+    mixEl.src = mixUrl; mixEl.muted = !$('#dsSnd').checked; mixEl.currentTime = 0;
+    v.muted = true; v.pause(); v.currentTime = 0;
+    showIntro();
+    mixEl.play().catch(() => beginFallback());
+  }
+  function beginFallback() {
+    // rezerva ako se zapis ne može složiti: zvuk iz videa, bez pjesme i imena
+    pending = false; mixMode = false; showIntro();
+    clearTimeout(introT);
+    introT = setTimeout(() => {
+      $('.ds-intro').classList.remove('on'); running = true; $('#dsPause').disabled = false;
+      v.muted = !$('#dsSnd').checked; v.currentTime = 0; v.play().catch(() => { v.muted = true; v.play(); });
+    }, INTRO * 1000);
+  }
+  function start() {
+    clearTimeout(introT);
+    shown = -2; lastSlip = -1; running = false; skipped = false;
+    $('.ds-outro').classList.remove('on'); $('.ds-intro').classList.remove('on');
+    $('#dsPause').disabled = true; $('#dsPause').textContent = 'Pauza';
+    try { mixEl.pause(); } catch (e) {}
+    // otključaj video i zapis unutar klika (preglednici puštaju zvuk samo nakon klika)
+    v.muted = true; v.currentTime = 0;
+    const p = v.play(); if (p) p.then(() => { if (!running) { v.pause(); v.currentTime = 0; } }).catch(() => {});
+    if (mixState === 'ready') { beginMix(); return; }
+    if (mixState === 'error') { beginFallback(); return; }
+    pending = true;
+    mixEl.src = SILENT; mixEl.play().catch(() => {});
+    $('.ds-start').style.display = ''; $('.ds-start span').textContent = '⏳ Pripremam zvuk…';
+    if (mixState === 'none') prepareMix();
+  }
   function togglePause() {
     if (!running) return;
-    if (v.paused) { v.play(); song.resume(); $('#dsPause').textContent = 'Pauza'; }
-    else { v.pause(); song.pause(); $('#dsPause').textContent = 'Nastavi'; }
+    if (v.paused) { if (mixMode) mixEl.play().catch(() => {}); v.play(); $('#dsPause').textContent = 'Pauza'; }
+    else { v.pause(); if (mixMode) mixEl.pause(); $('#dsPause').textContent = 'Nastavi'; }
   }
   function skip() {
-    clearTimeout(introT); $('.ds-intro').classList.remove('on'); $('.ds-start').style.display = 'none';
-    skipped = true; $('.ds-outro').classList.remove('on'); stopSong();
-    running = false; v.pause();
+    clearTimeout(introT); pending = false; $('.ds-intro').classList.remove('on'); $('.ds-start').style.display = 'none';
+    skipped = true; $('.ds-outro').classList.remove('on');
+    try { mixEl.pause(); } catch (e) {}
+    mixMode = false; running = false; v.pause();
     const end = () => { v.currentTime = Math.max(0, M.draws[7].t1 + 0.1); };
     if (v.readyState >= 1) end(); else v.addEventListener('loadedmetadata', end, { once: true });
     $('#dsPause').disabled = true;
   }
   function close() {
-    clearTimeout(introT); cancelAnimationFrame(raf); stopSong();
+    clearTimeout(introT); cancelAnimationFrame(raf); pending = false; mixGen++;
+    if (mixEl) { try { mixEl.pause(); mixEl.removeAttribute('src'); mixEl.load(); } catch (e) {} }
+    if (mixUrl) { URL.revokeObjectURL(mixUrl); mixUrl = null; } mixState = 'none'; mixMode = false;
     if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
     if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
     if (root) root.remove(); root = null; running = false;
@@ -288,7 +324,9 @@ const DrawShow = (() => {
       </div></div>`;
     document.body.appendChild(root);
     $('.ds-top b').textContent = opts.title || 'Ždrijeb';
-    v = $('video'); slip = $('.ds-slip');
+    v = $('video'); slip = $('.ds-slip'); v.muted = true;
+    mixEl = new Audio(); mixEl.preload = 'auto'; mixState = 'none';
+    mixEl.addEventListener('ended', () => { if (mixMode && !v.ended) { v.pause(); } });
     v.addEventListener('ended', () => { running = false; $('.ds-live').classList.remove('on'); if (!skipped) $('.ds-outro').classList.add('on'); $('#dsPause').disabled = true; $('#dsGo').textContent = 'Pogledaj ponovno'; });
     $('#dsGo').addEventListener('click', () => { start(); $('#dsGo').textContent = 'Ispočetka'; });
     $('#dsPause').addEventListener('click', togglePause);
@@ -298,11 +336,13 @@ const DrawShow = (() => {
     document.addEventListener('fullscreenchange', fsChanged);
     document.addEventListener('webkitfullscreenchange', fsChanged);
     $('#dsClose').addEventListener('click', close);
-    $('#dsSnd').addEventListener('change', () => { v.muted = !$('#dsSnd').checked; song.mute(v.muted); });
+    $('#dsSnd').addEventListener('change', () => { const m = !$('#dsSnd').checked; mixEl.muted = m; if (!mixMode) v.muted = m; });
+    $('#dsVoice').addEventListener('change', () => { if (!mixMode || mixEl.paused) prepareMix(); });
     $('.ds-tv').addEventListener('click', () => { if ($('.ds-intro').classList.contains('on') || $('.ds-outro').classList.contains('on')) return; running ? togglePause() : start(); });
     document.addEventListener('keydown', onKey);
     new ResizeObserver(() => { lastSlip = -1; }).observe($('.ds-tv'));
     drawGfx(0);
+    prepareMix();
     raf = requestAnimationFrame(tick);
     if (opts.autoplay) { start(); $('#dsGo').textContent = 'Ispočetka'; }
   }
