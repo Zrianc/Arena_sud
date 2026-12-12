@@ -66,7 +66,9 @@ const DrawShow = (() => {
       mixUrl = url; mixState = 'ready';
       if (!pending) { mixEl.src = mixUrl; mixEl.load(); }
       else beginMix();
-    }).catch(() => { if (gen === mixGen) { mixState = 'error'; if (pending) beginFallback(); } });
+      readyUi();
+    }).catch(() => { if (gen === mixGen) { mixState = 'error'; readyUi(); if (pending) beginFallback(); } });
+    readyUi();
   }
   const clips = {};
   // glasovi: snimke iz tvog glasa (g0-g7) + računalni glas za Doktor Eougen (n4); više zapisa istog imena
@@ -229,10 +231,18 @@ const DrawShow = (() => {
     const p = v.play(); if (p) p.then(() => { if (!running) { v.pause(); v.currentTime = 0; } }).catch(() => {});
     if (mixState === 'ready') { beginMix(); return; }
     if (mixState === 'error') { beginFallback(); return; }
-    pending = true;
-    mixEl.src = SILENT; mixEl.play().catch(() => {});
-    $('.ds-start').style.display = ''; $('.ds-start span').textContent = '⏳ Pripremam zvuk…';
+    // zvuk još nije složen: ne kreći bez zvuka, gumb se uključi kad bude spreman (zvuk mora krenuti na klik)
     if (mixState === 'none') prepareMix();
+    readyUi();
+  }
+  function readyUi() {
+    if (!root) return;
+    const busy = mixState === 'loading' || mixState === 'none';
+    $('#dsGo').disabled = busy;
+    if (!running && !$('.ds-intro').classList.contains('on')) {
+      $('.ds-start').style.display = '';
+      $('.ds-start span').textContent = busy ? '⏳ Pripremam zvuk…' : '▶ Pokreni ždrijeb';
+    }
   }
   function togglePause() {
     if (!running) return;
@@ -328,7 +338,7 @@ const DrawShow = (() => {
     mixEl = new Audio(); mixEl.preload = 'auto'; mixState = 'none';
     mixEl.addEventListener('ended', () => { if (mixMode && !v.ended) { v.pause(); } });
     v.addEventListener('ended', () => { running = false; $('.ds-live').classList.remove('on'); if (!skipped) $('.ds-outro').classList.add('on'); $('#dsPause').disabled = true; $('#dsGo').textContent = 'Pogledaj ponovno'; });
-    $('#dsGo').addEventListener('click', () => { start(); $('#dsGo').textContent = 'Ispočetka'; });
+    $('#dsGo').addEventListener('click', () => { if (mixState === 'loading' || mixState === 'none') return; start(); $('#dsGo').textContent = 'Ispočetka'; });
     $('#dsPause').addEventListener('click', togglePause);
     $('#dsSkip').addEventListener('click', skip);
     $('#dsFs').addEventListener('click', e => { e.stopPropagation(); toggleFs(); });
@@ -344,7 +354,7 @@ const DrawShow = (() => {
     drawGfx(0);
     prepareMix();
     raf = requestAnimationFrame(tick);
-    if (opts.autoplay) { start(); $('#dsGo').textContent = 'Ispočetka'; }
+    // ždrijeb se ne pokreće sam: zvuk smije krenuti samo na klik (inače ga iPhone i TV-i blokiraju)
   }
   return { open, close };
 })();
